@@ -21,3 +21,23 @@ header h1{font-size:clamp(2rem,6vw,3.4rem);letter-spacing:-.03em;line-height:1.0
 .btn.p{background:var(--acc);border-color:var(--acc);color:#111}figure{margin-top:28px}figcaption{color:var(--mut);font-size:14px;margin-top:8px}
 .nav{display:flex;justify-content:space-between;margin-top:56px;padding-top:20px;border-top:1px solid var(--line);font-size:14px}.nav a{text-decoration:none;color:var(--mut)}.nav a:hover{color:var(--tx)}
 footer{color:var(--mut);font-size:13px;margin-top:56px}
+/* Demos and screenshots, for projects without a live site */
+.try{display:inline-block;margin-left:8px;font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--tx);border:1px solid #55555f;border-radius:99px;padding:1px 8px}
+.demo{position:relative;border:1px solid var(--line);border-radius:14px;overflow:hidden;background:#000}
+.demo>a{display:block;text-decoration:none}.demo>a img{width:100%;display:block}
+.demo .play{position:absolute;left:50%;bottom:24px;transform:translateX(-50%);white-space:nowrap;box-shadow:0 6px 30px rgba(0,0,0,.6)}
+.demo iframe{display:block;width:100%;height:min(76vh,720px);border:0}
+.demo.phone{background:#160b1c}.demo.phone iframe{width:390px;max-width:100%;height:min(82vh,780px);margin:0 auto}
+.demo.phone>a img{max-width:390px;margin:0 auto}
+.note{color:var(--mut);font-size:14px;margin-top:10px}
+.shots{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr));gap:18px;margin-top:40px}.shots.wide{grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr))}
+.shots figure{margin:0}.shots img{width:100%;display:block;border:1px solid var(--line);border-radius:12px}
+@media(max-width:560px){.shots:not(.wide){grid-template-columns:1fr 1fr;gap:14px}}
+.glyph{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:40px;align-items:center;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:36px}
+.glyph .disc{background:#0a0a0b;border-radius:50%;padding:7%;max-width:380px;width:100%;margin:0 auto}.glyph canvas{display:block;width:100%;aspect-ratio:1}
+.glyph label{display:block;font-size:14px;color:var(--mut);margin-bottom:20px}.glyph select,.glyph input{display:block;width:100%;margin-top:8px}
+.glyph select{font:inherit;font-size:16px;color:var(--tx);background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:11px 12px}.glyph input{accent-color:var(--acc);height:28px}
+.glyph output{color:var(--tx);float:right}.glyph .fly{font:inherit;font-weight:600;cursor:pointer}.glyph .fly:disabled{opacity:.45;cursor:default}
+.glyph .say{color:var(--tx);min-height:3em;margin-bottom:16px;font-weight:600}
+@media(max-width:700px){.glyph{grid-template-columns:1fr;gap:24px;padding:22px}.glyph .disc{max-width:290px}}
+:focus-visible{outline:2px solid var(--acc);outline-offset:3px}
