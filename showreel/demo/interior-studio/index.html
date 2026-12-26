@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="robots" content="noindex" />
+    <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Interior Design Studio (demo)</title>
+    <style>
+      /* Demo only: the app is laid out for desktop, so on phones the sidebar and inspector move below the room. */
+      @media (max-width: 700px) {
+        #root > div.flex { flex-direction: column; height: 100dvh; }
+        #root > div.flex > div:first-child { order: 2; width: 100%; height: 190px; flex: none; flex-direction: row; overflow-x: auto; border-right: 0; }
+        #root > div.flex > div:first-child > div { flex: none; width: 210px; border: 0; overflow-y: auto; }
+        #root > div.flex > div:nth-child(3) { order: 3; width: 100%; height: 210px; flex: none; border-left: 0; }
+        #root > div.flex > div:nth-child(2) { min-height: 0; }
+        #root h1 { display: none; }
+      }
+    </style>
+    <script>
+      // Demo only: start in a furnished sample room instead of the empty upload screen.
+      // Reseeded on each visit; photos are file URLs, so nothing large goes into localStorage.
+      (function () {
+        var room = function (id, name, img, placements, portal) {
+          return { id: id, name: name, imageDataUrl: './rooms/' + img + '.jpg', thumbnailDataUrl: './rooms/' + img + '-t.jpg', aspectWarning: false, calibration: null, portals: [portal], placements: placements, masks: [], measurements: [] };
+        };
+        var at = function (id, modelId, x, z, rot, scale) { return { id: id, modelId: modelId, direction: { x: x, y: -1.5, z: z }, depth: Math.sqrt(x * x + 2.25 + z * z), rotationY: rot, scale: scale }; };
+        var door = { x: -0.5, y: -0.35, z: 3 };
+        var p = { schemaVersion: 1, projectName: 'Sample home', updatedAt: '2026-12-27T00:00:00Z', currentRoomId: 'living', rooms: [
+          room('living', 'Living room', 'living', [at('f1', 'glam-velvet-sofa', -1.75, -2.15, 0.75, 0.85), at('f2', 'sheen-chair', 1.45, -2.35, -0.6, 1), at('f3', 'specular-silk-pouf', 0.1, -2.0, 0.3, 0.8)], { id: 'p1', direction: door, targetRoomId: 'bedroom', label: 'Bedroom' }),
+          room('bedroom', 'Bedroom', 'bed', [at('f4', 'sheen-chair', 1.9, -1.75, -0.9, 1)], { id: 'p2', direction: door, targetRoomId: 'living', label: 'Living room' }) ] };
+        try { localStorage.setItem('interior-studio:project:v1', JSON.stringify(p)); } catch (e) {}
+      })();
+    </script>
+    <script type="module" crossorigin src="./assets/index-e6Vs20Wj.js"></script>
+    <link rel="stylesheet" crossorigin href="./assets/index-CC0QNK_w.css">
+  </head>
+  <body>
+    <div id="root"></div>
+  </body>
+</html>
