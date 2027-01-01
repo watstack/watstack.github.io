@@ -155,7 +155,7 @@ footer p { max-width: 70ch; margin-bottom: 8px; }
   </form>
 
   <section id="results" aria-label="Golf courses" hidden>
-    <div class="panel" id="key"><h2>Golfers</h2><div id="names"></div><p>Tap your name to highlight your drives. Each box shows minutes, then distance. A circle is that course's shortest drive, a square is the longest.</p></div>
+    <div class="panel" id="key"><h2>Golfers</h2><div id="names"></div><p>Tap your name to highlight your drives. Each box shows minutes, then distance. A circle is that course's shortest drive, a square is the longest.</p><p id="noloc" hidden style="margin-top:8px">This link was made before locations were added. Ask for a new link to see where everyone is coming from.</p></div>
     <div id="map" style="margin-bottom:14px"></div>
     <div class="panel top" id="top"><h2>Top 3</h2><p id="tophint"></p><ol id="toplist"></ol></div>
     <div class="ctrl">
@@ -184,6 +184,7 @@ footer p { max-width: 70ch; margin-bottom: 8px; }
 'use strict';
 const ESRI = 'https://geocode.arcgis.com/arcgis/rest/services/World/GeocodeServer/';
 const HOME = { lat: -37.8136, lon: 144.9631 };   // search bias: Melbourne
+const BUILD = 'build-20270102-1';   // change this on every release, so open or cached pages update themselves
 const MAX = 8, KEY = 'fairway.v1';
 const $ = id => document.getElementById(id);
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
@@ -383,14 +384,29 @@ async function drive(ps, cs) {
     c.d = j.distances ? ps.map((_, i) => Math.round(j.distances[i][n] / 1000)) : null; });
 }
 
+// Reload if a newer page has been published. Golfers are saved, so nothing typed is lost.
+async function refreshIfOld() {
+  try {
+    if (!/^https?:/.test(location.protocol) || sessionStorage.getItem('fairway.tried') === BUILD) return false;
+    const c = new AbortController(), t = setTimeout(() => c.abort(), 4000);
+    const page = location.pathname + location.search;
+    const html = await (await fetch(page, { cache: 'reload', signal: c.signal })).text(); clearTimeout(t);
+    if (!/const BUILD = '/.test(html) || html.includes(`const BUILD = '${BUILD}'`)) return false;
+    sessionStorage.setItem('fairway.tried', BUILD);   // try once per version, never loop
+    sessionStorage.setItem('fairway.go', '1');
+    location.reload(); return true;
+  } catch (e) { return false; }
+}
+
 async function search(e) {
-  e.preventDefault();
+  if (e) e.preventDefault();
   const use = people.filter(p => p.text.trim());
   people.forEach(p => p.err.hidden = true);
   if (!use.length) { say('Add at least one address to start.', true); people[0].input.focus(); return; }
   const btn = $('go'); btn.disabled = true; $('results').hidden = true;
   let step = 'look up those addresses';
   try {
+    if (await refreshIfOld()) return;
     say('Looking up addresses…');
     const ok = await Promise.all(use.map(locate));
     const bad = use.filter((_, i) => !ok[i]);
@@ -455,6 +471,7 @@ let me = null;   // the golfer whose column is highlighted
 function drawKey() {
   const box = $('names'); box.textContent = '';
   $('key').hidden = found.ps.length < 2;
+  $('noloc').hidden = !shared || found.ps.some(p => p.area || p.lat != null);
   found.ps.forEach((p, i) => {
     const b = el('button'); b.type = 'button'; b.setAttribute('aria-pressed', me === p);
     const t = el('span', 'who', p.name); if (p.area) t.append(el('small', '', p.area));
@@ -670,6 +687,9 @@ if (location.hash.startsWith('#s=')) {
     $('results').hidden = false; render(true);
   }).catch(e => { console.error(e); found = null; say("That shared link is incomplete. Ask for it again, or start a new search here.", true); });
 }
+else try {
+  if (sessionStorage.getItem('fairway.go')) { sessionStorage.removeItem('fairway.go'); search(); }   // carry on after an update
+} catch (e) {}
 </script>
 </body>
 </html>
