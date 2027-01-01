@@ -96,6 +96,16 @@ td .hi { border-color: var(--red); }
 .links .pk[aria-pressed=true] { background: var(--flag); border-color: var(--flag); color: var(--green); }
 .links .pk:disabled { opacity: .45; cursor: default; }
 #results { overflow-anchor: none; }
+#key { padding: 13px 14px; margin-bottom: 14px; }
+#key h2 { font: 700 23px/1.1 var(--cond); color: var(--green); }
+#key p { font-size: 15px; color: var(--muted); }
+#names { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0; }
+#names button { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 14px 0 9px; max-width: 100%; border: 1.5px solid var(--line); border-radius: 22px; background: #fff; font-weight: 600; }
+#names button[aria-pressed=true] { background: #FFF0B8; border-color: var(--green); }
+.tag { flex: none; display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: var(--c); color: #fff; font: 700 15px/1 var(--cond); }
+th .tag { width: 19px; height: 19px; font-size: 13px; margin-right: 5px; vertical-align: 1px; }
+.mine { background: #FFF0B8; }
+th.mine { font-weight: 600; }
 #top { margin-bottom: 14px; overflow: hidden; }
 .top h2 { font: 700 23px/1.1 var(--cond); color: var(--green); padding: 13px 14px; }
 .top > p { font-size: 15px; color: var(--muted); padding: 0 14px 13px; margin-top: -8px; }
@@ -143,6 +153,7 @@ footer p { max-width: 70ch; margin-bottom: 8px; }
   </form>
 
   <section id="results" aria-label="Golf courses" hidden>
+    <div class="panel" id="key"><h2>Golfers</h2><div id="names"></div><p>Tap your name to highlight your drives. Each box shows minutes, then distance. A circle is that course's shortest drive, a square is the longest.</p></div>
     <div id="map" style="margin-bottom:14px"></div>
     <div class="panel top" id="top"><h2>Top 3</h2><p id="tophint"></p><ol id="toplist"></ol></div>
     <div class="ctrl">
@@ -428,6 +439,28 @@ function safeURL(u) {
 function link(text, href) { const a = el('a', '', text); a.href = href; if (!href.startsWith('tel:')) { a.target = '_blank'; a.rel = 'noopener'; } return a; }
 const mapsURL = c => 'https://www.google.com/maps/dir/?' + new URLSearchParams({ api: 1, destination: [c.name, c.place].filter(Boolean).join(', ') });
 
+const COLOURS = ['#1F6FB2', '#B3421B', '#7A3E9D', '#1E7A4C', '#B0246B', '#7A5A00', '#3F4FA8', '#55606A'];
+const colour = p => COLOURS[(p.n - 1) % COLOURS.length];
+// Initials, so golfers don't get mixed up with top 3 numbers. Two letters if first letters clash.
+function initials(p) {
+  const g = /^Golfer (\d)$/.exec(p.name); if (g) return 'G' + g[1];
+  const a = [...p.name.toUpperCase()], clash = found.ps.some(o => o !== p && [...o.name.toUpperCase()][0] === a[0]);
+  return a.slice(0, clash ? 2 : 1).join('').trim();
+}
+const tag = p => { const t = el('span', 'tag', initials(p)); t.setAttribute('aria-hidden', 'true'); t.style.setProperty('--c', colour(p)); return t; };
+let me = null;   // the golfer whose column is highlighted
+
+function drawKey() {
+  const box = $('names'); box.textContent = '';
+  $('key').hidden = found.ps.length < 2;
+  found.ps.forEach((p, i) => {
+    const b = el('button'); b.type = 'button'; b.setAttribute('aria-pressed', me === p);
+    b.append(tag(p), el('span', '', p.name));
+    b.onclick = () => { me = me === p ? null : p; render(false); box.children[i].focus({ preventScroll: true }); };
+    box.append(b);
+  });
+}
+
 // Parts used by both the top 3 and the full list
 function cardHead(c, rank) {
   const { ps, unit } = found, solo = ps.length === 1, b = el('button', 'pick'); b.type = 'button';
@@ -444,8 +477,8 @@ function cardHead(c, rank) {
 function scoreTable(c) {
   const { ps, unit } = found, wrap = el('div', 'scroll'), t = el('table'), hr = el('tr'), tr = el('tr'), lo = Math.min(...c.t), hi = most(c);
   ps.forEach((p, i) => {
-    const th = el('th', '', p.name); th.scope = 'col'; th.title = p.name; hr.append(th);
-    const td = el('td'); td.append(el('span', lo === hi ? '' : c.t[i] === lo ? 'lo' : c.t[i] === hi ? 'hi' : '', c.t[i]));
+    const th = el('th', p === me ? 'mine' : ''); th.append(tag(p), p.name); th.scope = 'col'; th.title = p.name; hr.append(th);
+    const td = el('td', p === me ? 'mine' : ''); td.append(el('span', lo === hi ? '' : c.t[i] === lo ? 'lo' : c.t[i] === hi ? 'hi' : '', c.t[i]));
     if (c.d) td.append(el('small', '', c.d[i] + ' km'));
     tr.append(td);
   });
@@ -463,12 +496,12 @@ function cardLinks(c) {
 function render(fit) {
   const { ps, unit } = found, all = ranked(), rows = all.slice(0, shown), solo = ps.length === 1;
   if (!rows.includes(picked) && !found.picks.includes(picked)) picked = rows[0] || null;
-  drawTop();
+  drawKey(); drawTop();
   document.querySelector('.seg').hidden = solo;
   $('why').textContent = !rows.length ? 'Only private clubs nearby. Untick "Hide private clubs" to see them.'
     : solo ? 'Closest first.'
-    : mode === 'fair' ? 'Ranked so the person driving furthest has the shortest trip. Circle is the shortest drive, square is the longest.'
-    : 'Ranked by everyone\'s driving added together. Circle is the shortest drive, square is the longest.';
+    : mode === 'fair' ? 'Ranked so the person driving furthest has the shortest trip.'
+    : 'Ranked by everyone\'s driving added together.';
   const ol = $('list'); ol.textContent = '';
   rows.forEach(c => {
     const li = el('li', 'panel course' + (c === picked ? ' on' : ''));
@@ -492,6 +525,7 @@ function render(fit) {
     li.append(ln); ol.append(li);
   });
   $('more').hidden = all.length <= shown; $('more').textContent = `Show all ${all.length} courses`;
+  document.querySelectorAll('.scroll').forEach(w => { const th = w.querySelector('th.mine'); if (th) w.scrollLeft = th.offsetLeft - (w.clientWidth - th.offsetWidth) / 2; });
   drawMap(rows, fit);
 }
 
@@ -552,7 +586,7 @@ async function openLink(code) {
   const list = rows.slice(0, 200).map(a => ({ name: str(a[0]), place: str(a[1]), lat: a[2] / 1e4, lon: a[3] / 1e4, holes: +a[4] || null, priv: !!a[5],
     t: names.map((_, i) => +a[6][i]), d: Array.isArray(a[7]) ? names.map((_, i) => +a[7][i] || 0) : null, web: str(a[8]), phone: str(a[9]) }));
   if (list.some(c => ![c.lat, c.lon, ...c.t].every(Number.isFinite))) throw new Error('Bad link');
-  found = { ps: names.map(n => ({ name: str(n).slice(0, 24) })), list, unit: unit === 'km' ? 'km' : 'min', picks: top.slice(0, 3).map(i => list[i]).filter(Boolean) };
+  found = { ps: names.map((n, i) => ({ name: str(n).slice(0, 24), n: i + 1 })), list, unit: unit === 'km' ? 'km' : 'min', picks: top.slice(0, 3).map(i => list[i]).filter(Boolean) };
   setMode(m === 'total' ? 'total' : 'fair');
 }
 
@@ -596,7 +630,7 @@ function drawMap(rows, fit) {
       : L.divIcon({ className: '', iconSize: [14, 14], html: '<div class="dot"></div>' });
     L.marker([c.lat, c.lon], { icon, title: c.name, alt: c.name, zIndexOffset: on ? 1000 : n >= 0 ? 700 : 0 }).on('click', () => { picked = c; render(false); }).addTo(layer);
   });
-  ps.forEach(p => L.marker([p.lat, p.lon], { icon: L.divIcon({ className: '', iconSize: [28, 28], html: `<div class="pin">${p.n}</div>` }), title: p.name, alt: p.name, zIndexOffset: 500 }).addTo(layer));
+  ps.forEach(p => { const m = L.marker([p.lat, p.lon], { icon: L.divIcon({ className: '', iconSize: [28, 28], html: `<div class="pin" style="background:${colour(p)};border-color:#fff;color:#fff;box-shadow:0 1px 4px rgba(0,0,0,.45)"></div>` }), title: p.name, alt: p.name, zIndexOffset: 500 }).addTo(layer); m.getElement().firstChild.textContent = initials(p); });
 }
 
 /* ---------- start ---------- */
@@ -621,7 +655,7 @@ if (location.hash.startsWith('#s=')) {
     document.querySelector('h1').textContent = 'Where should we play?';
     $('form').hidden = $('bar').hidden = true; $('own').hidden = false;
     $('priv').checked = false; document.querySelector('.chk').hidden = true;
-    $('results').prepend($('top'));
+    $('results').prepend($('key'), $('top'));
     picked = found.picks[0] || null;
     $('results').hidden = false; render(true);
   }).catch(e => { console.error(e); found = null; say("That shared link is incomplete. Ask for it again, or start a new search here.", true); });
