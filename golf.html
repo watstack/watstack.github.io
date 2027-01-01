@@ -102,6 +102,8 @@ td .hi { border-color: var(--red); }
 #names { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0; }
 #names button { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 14px 0 9px; max-width: 100%; border: 1.5px solid var(--line); border-radius: 22px; background: #fff; font-weight: 600; }
 #names button[aria-pressed=true] { background: #FFF0B8; border-color: var(--green); }
+.who { text-align: left; line-height: 1.2; padding: 5px 0; min-width: 0; overflow-wrap: anywhere; }
+.who small { display: block; font-size: 13.5px; font-weight: 400; color: var(--muted); }
 .tag { flex: none; display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: var(--c); color: #fff; font: 700 15px/1 var(--cond); }
 th .tag { width: 19px; height: 19px; font-size: 13px; margin-right: 5px; vertical-align: 1px; }
 .mine { background: #FFF0B8; }
@@ -173,7 +175,7 @@ footer p { max-width: 70ch; margin-bottom: 8px; }
 
 <footer>
   <p>Drive times don't include traffic. Check with the course before you go: some clubs limit visitors, and not every private club is marked.</p>
-  <p>Names and addresses are saved only in this browser. Links you share include names, drive times and distances, but not addresses. Someone could still work out roughly where you live from the distances. To run a search, addresses go to Esri, and map locations go to OpenStreetMap and OSRM.</p>
+  <p>Names and addresses are saved only in this browser. Links you share include each golfer's name, suburb, drive times and a map pin rounded to about 1 km, but not their street address. To run a search, addresses go to Esri, and map locations go to OpenStreetMap and OSRM.</p>
   <p>Addresses by Esri. Courses and map © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>. Routing by <a href="https://project-osrm.org/">OSRM</a>.</p>
 </footer>
 
@@ -281,11 +283,11 @@ function suggest(p, input, row) {
 
 async function locate(p) {
   if (p.loc) return true;
-  const q = { singleLine: p.full || p.text.trim(), f: 'json', countryCode: 'AUS', maxLocations: 1, outFields: 'Match_addr', location: HOME.lon + ',' + HOME.lat };
+  const q = { singleLine: p.full || p.text.trim(), f: 'json', countryCode: 'AUS', maxLocations: 1, outFields: 'Nbrhd,City', location: HOME.lon + ',' + HOME.lat };
   if (p.magic) q.magicKey = p.magic;
   const c = ((await getJSON(ESRI + 'findAddressCandidates?' + new URLSearchParams(q))).candidates || [])[0];
   if (!c || c.score < 80) return false;
-  p.loc = { lat: c.location.y, lon: c.location.x };
+  p.loc = { lat: c.location.y, lon: c.location.x, area: c.attributes.Nbrhd || c.attributes.City || '' };
   if (!p.magic) { p.text = tidy(c.address); p.input.value = p.text; save(); }   // show what was matched
   return true;
 }
@@ -455,7 +457,8 @@ function drawKey() {
   $('key').hidden = found.ps.length < 2;
   found.ps.forEach((p, i) => {
     const b = el('button'); b.type = 'button'; b.setAttribute('aria-pressed', me === p);
-    b.append(tag(p), el('span', '', p.name));
+    const t = el('span', 'who', p.name); if (p.area) t.append(el('small', '', p.area));
+    b.append(tag(p), t);
     b.onclick = () => { me = me === p ? null : p; render(false); box.children[i].focus({ preventScroll: true }); };
     box.append(b);
   });
@@ -565,7 +568,8 @@ const pipe = async (u8, stream) => new Uint8Array(await new Response(new Blob([u
 async function makeLink() {
   const { ps, unit, picks } = found, list = ranked();
   picks.forEach(c => { if (!list.includes(c)) list.push(c); });
-  const data = [2, unit, mode, ps.map(p => p.name), picks.map(c => list.indexOf(c)), list.map(c => {
+  // Suburb, and a position rounded to about 1 km. The street address is never included.
+  const data = [3, unit, mode, ps.map(p => [p.name, p.area || '', Math.round(p.lat * 100), Math.round(p.lon * 100)]), picks.map(c => list.indexOf(c)), list.map(c => {
     const a = [c.name, c.place, Math.round(c.lat * 1e4), Math.round(c.lon * 1e4), c.holes || 0, c.priv ? 1 : 0, c.t, c.d || 0];
     if (picks.includes(c)) a.push(c.web || '', c.phone || '');   // contact details for the top 3 only, to keep the link short
     return a;
@@ -582,11 +586,15 @@ async function openLink(code) {
   const [v, unit, m, names, top, rows] = JSON.parse(new TextDecoder().decode(u8));
   const str = x => String(x == null ? '' : x).slice(0, 200);
   if (v === 1) rows.forEach(a => a.splice(7, 0, 0));   // first version had no distances
-  if (![1, 2].includes(v) || !names.length || names.length > MAX || !rows.length) throw new Error('Bad link');
+  if (![1, 2, 3].includes(v) || !names.length || names.length > MAX || !rows.length) throw new Error('Bad link');
   const list = rows.slice(0, 200).map(a => ({ name: str(a[0]), place: str(a[1]), lat: a[2] / 1e4, lon: a[3] / 1e4, holes: +a[4] || null, priv: !!a[5],
     t: names.map((_, i) => +a[6][i]), d: Array.isArray(a[7]) ? names.map((_, i) => +a[7][i] || 0) : null, web: str(a[8]), phone: str(a[9]) }));
   if (list.some(c => ![c.lat, c.lon, ...c.t].every(Number.isFinite))) throw new Error('Bad link');
-  found = { ps: names.map((n, i) => ({ name: str(n).slice(0, 24), n: i + 1 })), list, unit: unit === 'km' ? 'km' : 'min', picks: top.slice(0, 3).map(i => list[i]).filter(Boolean) };
+  found = { ps: names.map((x, i) => {
+    const a = Array.isArray(x) ? x : [x], p = { name: str(a[0]).slice(0, 24), area: str(a[1]).slice(0, 60), n: i + 1 };   // older links have names only
+    if (Number.isFinite(a[2]) && Number.isFinite(a[3])) { p.lat = a[2] / 100; p.lon = a[3] / 100; }
+    return p;
+  }), list, unit: unit === 'km' ? 'km' : 'min', picks: top.slice(0, 3).map(i => list[i]).filter(Boolean) };
   setMode(m === 'total' ? 'total' : 'fair');
 }
 
@@ -617,7 +625,7 @@ function drawMap(rows, fit) {
     layer = L.layerGroup().addTo(map);
   }
   map.invalidateSize(); layer.clearLayers();
-  const ps = found.ps.filter(p => p.lat != null), { picks } = found;   // shared links have no home locations
+  const ps = found.ps.filter(p => p.lat != null), { picks } = found;   // older shared links have no locations
   rows = [...new Set([...rows, ...picks])];
   const show = [...ps, ...(ps.length ? [] : picks.length ? picks : rows.slice(0, 5)), ...(picked ? [picked] : [])];
   if (fit && show.length) map.fitBounds(L.latLngBounds(show.map(p => [p.lat, p.lon])), { padding: [40, 40], maxZoom: 14, animate: false });
@@ -630,7 +638,9 @@ function drawMap(rows, fit) {
       : L.divIcon({ className: '', iconSize: [14, 14], html: '<div class="dot"></div>' });
     L.marker([c.lat, c.lon], { icon, title: c.name, alt: c.name, zIndexOffset: on ? 1000 : n >= 0 ? 700 : 0 }).on('click', () => { picked = c; render(false); }).addTo(layer);
   });
-  ps.forEach(p => { const m = L.marker([p.lat, p.lon], { icon: L.divIcon({ className: '', iconSize: [28, 28], html: `<div class="pin" style="background:${colour(p)};border-color:#fff;color:#fff;box-shadow:0 1px 4px rgba(0,0,0,.45)"></div>` }), title: p.name, alt: p.name, zIndexOffset: 500 }).addTo(layer); m.getElement().firstChild.textContent = initials(p); });
+  ps.forEach((p, i) => {
+    const same = ps.slice(0, i).filter(o => km(o, p) < .05).length;   // sit side by side if they start from the same place
+    const m = L.marker([p.lat, p.lon], { icon: L.divIcon({ className: '', iconSize: [28, 28], iconAnchor: [14 - same * 20, 14], html: `<div class="pin" style="background:${colour(p)};border-color:#fff;color:#fff;box-shadow:0 1px 4px rgba(0,0,0,.45)"></div>` }), title: p.name + (p.area ? ', ' + p.area : ''), alt: p.name, zIndexOffset: 500 }).addTo(layer); m.getElement().firstChild.textContent = initials(p); });
 }
 
 /* ---------- start ---------- */
