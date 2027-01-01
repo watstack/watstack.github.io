@@ -91,6 +91,25 @@ td .hi { border-color: var(--red); }
 .links { display: flex; flex-wrap: wrap; gap: 0 18px; padding: 2px 14px; border-top: 1px solid var(--line); }
 .links a, .links button { min-height: 44px; display: inline-flex; align-items: center; font-weight: 600; font-size: 15px; border: 0; background: none; color: var(--green-2); text-decoration: underline; text-underline-offset: 3px; }
 .more { width: 100%; margin-top: 12px; }
+.links .pk { margin-left: auto; text-decoration: none; border: 1.5px solid var(--green-2); border-radius: 8px; padding: 0 12px; min-height: 40px; margin-block: 6px; }
+.links .pk[aria-pressed=true] { background: var(--flag); border-color: var(--flag); color: var(--green); }
+.links .pk:disabled { opacity: .45; cursor: default; }
+.top { margin-bottom: 14px; padding: 13px 14px; }
+.top h2 { font: 700 23px/1.1 var(--cond); color: var(--green); }
+.top > p { font-size: 15px; color: var(--muted); margin-top: 4px; }
+.top ol { list-style: none; }
+.top li { display: grid; grid-template-columns: 32px 1fr auto auto; gap: 10px; align-items: center; min-height: 52px; border-top: 1px solid var(--line); }
+.top ol:not(:empty) { margin-top: 10px; }
+.rank { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%; background: var(--flag); font: 700 18px var(--cond); color: var(--green); }
+.top .tn { border: 0; background: none; text-align: left; font-weight: 600; min-height: 44px; }
+.top small { display: block; font-size: 14px; font-weight: 400; color: var(--muted); }
+.ic { border: 0; background: none; width: 40px; height: 44px; font-size: 20px; color: var(--green-2); }
+.ic + .ic { margin-left: -6px; }
+.bar { position: sticky; bottom: 10px; z-index: 5; margin-top: 14px; display: flex; align-items: center; justify-content: space-between; gap: 12px; background: var(--green); color: #fff; border-radius: 10px; padding: 8px 8px 8px 16px; font-weight: 600; box-shadow: 0 6px 20px rgba(23,64,43,.35); }
+.bar .go { min-height: 46px; padding: 0 18px; font-size: 20px; white-space: nowrap; }
+.own { display: grid; place-items: center; text-decoration: none; margin-top: 12px; padding: 0 14px; }
+.shared main { grid-template-columns: minmax(0, 760px); justify-content: center; }
+.pin.fav { background: var(--flag); }
 footer { max-width: 1120px; margin: 0 auto; padding: 0 18px 40px; font-size: 14px; color: var(--muted); }
 footer p { max-width: 70ch; margin-bottom: 8px; }
 
@@ -124,6 +143,7 @@ footer p { max-width: 70ch; margin-bottom: 8px; }
 
   <section id="results" aria-label="Golf courses" hidden>
     <div id="map" style="margin-bottom:14px"></div>
+    <div class="panel top" id="top"><h2>Top 3</h2><p id="tophint"></p><ol id="toplist"></ol></div>
     <div class="ctrl">
       <div class="seg" role="group" aria-label="Rank courses by">
         <button type="button" data-mode="fair" aria-pressed="true">Fairest</button>
@@ -133,13 +153,15 @@ footer p { max-width: 70ch; margin-bottom: 8px; }
     </div>
     <p class="why" id="why"></p>
     <ol id="list"></ol>
-    <button type="button" class="add more" id="more">Show more courses</button>
+    <button type="button" class="add more" id="more"></button>
+    <div class="bar" id="bar"><span id="count" role="status"></span><button type="button" class="go" id="sharelist"></button></div>
+    <a class="go own" id="own" href="golf.html" hidden>Find a course for your group</a>
   </section>
 </main>
 
 <footer>
   <p>Drive times don't include traffic. Check with the course before you go: some clubs limit visitors, and not every private club is marked.</p>
-  <p>Names and addresses are saved only in this browser. To run a search, addresses go to Esri, and map locations go to OpenStreetMap and OSRM.</p>
+  <p>Names and addresses are saved only in this browser. Links you share include names and drive times, never addresses. To run a search, addresses go to Esri, and map locations go to OpenStreetMap and OSRM.</p>
   <p>Addresses by Esri. Courses and map © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>. Routing by <a href="https://project-osrm.org/">OSRM</a>.</p>
 </footer>
 
@@ -361,7 +383,7 @@ async function search(e) {
     catch (err) { unit = 'km'; list.forEach(c => c.t = ps.map(p => Math.round(km(p, c)))); }
     list = list.filter(c => c.t.every(isFinite));
     if (!list.length) { say("No golf courses you can all drive to.", true); return; }
-    found = { ps, list, unit }; shown = 5; picked = null;
+    found = { ps, list, unit, picks: [] }; shown = 5; picked = null;
     say(unit === 'km' ? "Drive times aren't available right now, so these are straight-line distances." : '', unit === 'km');
     $('results').hidden = false;
     render(true);
@@ -387,7 +409,8 @@ const mapsURL = c => 'https://www.google.com/maps/dir/?' + new URLSearchParams({
 
 function render(fit) {
   const { ps, unit } = found, all = ranked(), rows = all.slice(0, shown), solo = ps.length === 1;
-  if (!rows.includes(picked)) picked = rows[0] || null;
+  if (!rows.includes(picked) && !found.picks.includes(picked)) picked = rows[0] || null;
+  drawTop();
   document.querySelector('.seg').hidden = solo;
   $('why').textContent = !rows.length ? 'Only private clubs nearby. Untick "Hide private clubs" to see them.'
     : solo ? 'Closest first.'
@@ -418,10 +441,93 @@ function render(fit) {
     const web = safeURL(c.web); if (web) ln.append(link('Website', web));
     if (c.phone) ln.append(link('Call', 'tel:' + c.phone.replace(/[^\d+]/g, '')));
     const s = el('button', '', 'Share'); s.type = 'button'; s.onclick = () => share(c, s); ln.append(s);
+    if (!shared) {
+      const n = found.picks.indexOf(c), k = el('button', 'pk', n < 0 ? 'Add to top 3' : 'Number ' + (n + 1));
+      k.type = 'button'; k.setAttribute('aria-pressed', n >= 0); k.disabled = n < 0 && found.picks.length >= 3;
+      k.setAttribute('aria-label', n < 0 ? `Add ${c.name} to top 3` : `${c.name} is number ${n + 1}. Remove from top 3`);
+      k.onclick = () => {
+        n < 0 ? found.picks.push(c) : found.picks.splice(n, 1);
+        render(false);
+        const again = $('list').children[rows.indexOf(c)]; if (again) again.querySelector('.pk').focus({ preventScroll: true });
+      };
+      ln.append(k);
+    }
     li.append(ln); ol.append(li);
   });
-  $('more').hidden = all.length <= shown;
+  $('more').hidden = all.length <= shown; $('more').textContent = `Show all ${all.length} courses`;
   drawMap(rows, fit);
+}
+
+/* ---------- top 3 and share link ---------- */
+let shared = false, shareURL = '', linkJob = 0;
+
+function drawTop() {
+  const { picks, ps, unit } = found, ol = $('toplist'); ol.textContent = '';
+  $('top').hidden = shared && !picks.length;
+  $('tophint').hidden = picks.length > 0;
+  $('tophint').textContent = 'Tap "Add to top 3" on the courses you like, favourite first.';
+  picks.forEach((c, i) => {
+    const li = el('li'), b = el('button', 'tn', c.name); b.type = 'button';
+    b.append(el('small', '', ps.length > 1 ? ps.map((p, n) => `${p.name} ${c.t[n]}`).join(', ') + ' ' + unit : c.t[0] + ' ' + unit));
+    b.onclick = () => { picked = c; render(true); };
+    li.append(el('span', 'rank', i + 1), b);
+    if (shared) li.append(link('Directions', mapsURL(c)));
+    else {
+      const box = el('span');
+      if (i) { const up = el('button', 'ic', '↑'); up.type = 'button'; up.setAttribute('aria-label', `Move ${c.name} up`); up.onclick = () => { picks.splice(i - 1, 2, c, picks[i - 1]); render(false); }; box.append(up); }
+      const x = el('button', 'ic', '×'); x.type = 'button'; x.setAttribute('aria-label', `Remove ${c.name} from top 3`); x.onclick = () => { picks.splice(i, 1); render(false); };
+      box.append(x); li.append(box);
+    }
+    ol.append(li);
+  });
+  if (shared) return;
+  $('count').textContent = picks.length ? `${picks.length} of 3 picked` : 'Pick your top 3';
+  $('sharelist').textContent = picks.length ? 'Share top 3 and list' : 'Share list';
+  // build the link now, so the share sheet can open straight from the tap
+  const job = ++linkJob; $('sharelist').disabled = true;
+  makeLink().then(u => { if (job === linkJob) { shareURL = u; $('sharelist').disabled = false; } });
+}
+
+// The link carries the results after the #, which browsers never send to a server.
+const b64 = u8 => { let s = ''; u8.forEach(b => s += String.fromCharCode(b)); return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); };
+const unb64 = s => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
+const pipe = async (u8, stream) => new Uint8Array(await new Response(new Blob([u8]).stream().pipeThrough(stream)).arrayBuffer());
+
+async function makeLink() {
+  const { ps, unit, picks } = found, list = ranked();
+  picks.forEach(c => { if (!list.includes(c)) list.push(c); });
+  const data = [1, unit, mode, ps.map(p => p.name), picks.map(c => list.indexOf(c)), list.map(c => {
+    const a = [c.name, c.place, Math.round(c.lat * 1e4), Math.round(c.lon * 1e4), c.holes || 0, c.priv ? 1 : 0, c.t];
+    if (picks.includes(c)) a.push(c.web || '', c.phone || '');   // contact details for the top 3 only, to keep the link short
+    return a;
+  })];
+  const raw = new TextEncoder().encode(JSON.stringify(data));
+  const body = window.CompressionStream ? 'z' + b64(await pipe(raw, new CompressionStream('deflate-raw'))) : 'j' + b64(raw);
+  return location.href.split('#')[0] + '#s=' + body;
+}
+
+async function openLink(code) {
+  if (code.length > 30000) throw new Error('Link too long');
+  let u8 = unb64(code.slice(1));
+  if (code[0] === 'z') u8 = await pipe(u8, new DecompressionStream('deflate-raw'));
+  const [v, unit, m, names, top, rows] = JSON.parse(new TextDecoder().decode(u8));
+  const str = x => String(x == null ? '' : x).slice(0, 200);
+  if (v !== 1 || !names.length || names.length > MAX || !rows.length) throw new Error('Bad link');
+  const list = rows.slice(0, 200).map(a => ({ name: str(a[0]), place: str(a[1]), lat: a[2] / 1e4, lon: a[3] / 1e4, holes: +a[4] || null, priv: !!a[5],
+    t: names.map((_, i) => +a[6][i]), web: str(a[7]), phone: str(a[8]) }));
+  if (list.some(c => ![c.lat, c.lon, ...c.t].every(Number.isFinite))) throw new Error('Bad link');
+  found = { ps: names.map(n => ({ name: str(n).slice(0, 24) })), list, unit: unit === 'km' ? 'km' : 'min', picks: top.slice(0, 3).map(i => list[i]).filter(Boolean) };
+  setMode(m === 'total' ? 'total' : 'fair');
+}
+
+async function shareList() {
+  const { picks } = found, btn = $('sharelist'), was = btn.textContent;
+  const text = picks.length ? 'Golf: our top ' + (picks.length > 1 ? picks.length : 'pick') + '\n' + picks.map((c, i) => `${i + 1}. ${c.name}`).join('\n') : 'Golf courses near all of us';
+  const flash = t => { btn.textContent = t; setTimeout(() => { if (btn.textContent === t) btn.textContent = was; }, 1800); };
+  try {
+    if (navigator.share) await navigator.share({ title: 'Golf courses near all of us', text, url: shareURL });
+    else { await navigator.clipboard.writeText(text + '\n' + shareURL); flash('Link copied'); }
+  } catch (e) { if (e.name !== 'AbortError') flash("Couldn't share"); }
 }
 
 async function share(c, btn) {
@@ -441,15 +547,18 @@ function drawMap(rows, fit) {
     layer = L.layerGroup().addTo(map);
   }
   map.invalidateSize(); layer.clearLayers();
-  const { ps } = found;
-  if (fit) map.fitBounds(L.latLngBounds([...ps, ...(picked ? [picked] : [])].map(p => [p.lat, p.lon])), { padding: [40, 40], maxZoom: 14, animate: false });
+  const ps = found.ps.filter(p => p.lat != null), { picks } = found;   // shared links have no home locations
+  rows = [...new Set([...rows, ...picks])];
+  const show = [...ps, ...(ps.length ? [] : picks.length ? picks : rows.slice(0, 5)), ...(picked ? [picked] : [])];
+  if (fit && show.length) map.fitBounds(L.latLngBounds(show.map(p => [p.lat, p.lon])), { padding: [40, 40], maxZoom: 14, animate: false });
   if (picked) ps.forEach(p => L.polyline([[p.lat, p.lon], [picked.lat, picked.lon]], { color: '#17402B', weight: 2.5, dashArray: '5 6', interactive: false }).addTo(layer));
   rows.forEach(c => {
-    const on = c === picked;
+    const on = c === picked, n = picks.indexOf(c);
     const icon = on
       ? L.divIcon({ className: '', iconSize: [34, 42], iconAnchor: [7, 41], html: '<svg width="34" height="42" viewBox="0 0 34 42"><ellipse cx="7" cy="39" rx="6" ry="2.5" fill="#17402B"/><path d="M5.5 39V2h3v37z" fill="#17402B"/><path d="M8.5 2.5 32 11 8.5 20z" fill="#FFD23F" stroke="#17402B" stroke-width="2" stroke-linejoin="round"/></svg>' })
+      : n >= 0 ? L.divIcon({ className: '', iconSize: [28, 28], html: `<div class="pin fav">${n + 1}</div>` })
       : L.divIcon({ className: '', iconSize: [14, 14], html: '<div class="dot"></div>' });
-    L.marker([c.lat, c.lon], { icon, title: c.name, alt: c.name, zIndexOffset: on ? 1000 : 0 }).on('click', () => { picked = c; render(false); }).addTo(layer);
+    L.marker([c.lat, c.lon], { icon, title: c.name, alt: c.name, zIndexOffset: on ? 1000 : n >= 0 ? 700 : 0 }).on('click', () => { picked = c; render(false); }).addTo(layer);
   });
   ps.forEach(p => L.marker([p.lat, p.lon], { icon: L.divIcon({ className: '', iconSize: [28, 28], html: `<div class="pin">${p.n}</div>` }), title: p.name, alt: p.name, zIndexOffset: 500 }).addTo(layer));
 }
@@ -460,13 +569,27 @@ while (people.length < 2) people.push(newPerson());
 drawRows();
 $('form').addEventListener('submit', search);
 $('add').onclick = () => { people.push(newPerson()); drawRows(); $('rows').lastChild.querySelector('.name').focus(); };
-$('more').onclick = () => { shown += 5; render(false); };
+$('more').onclick = () => { shown = Infinity; render(false); };
 $('priv').onchange = () => render(true);
-document.querySelectorAll('.seg button').forEach(b => b.onclick = () => {
-  mode = b.dataset.mode; picked = null;
-  document.querySelectorAll('.seg button').forEach(x => x.setAttribute('aria-pressed', x === b));
-  render(true);
-});
+function setMode(m) {
+  mode = m; picked = null;
+  document.querySelectorAll('.seg button').forEach(x => x.setAttribute('aria-pressed', x.dataset.mode === m));
+}
+document.querySelectorAll('.seg button').forEach(b => b.onclick = () => { setMode(b.dataset.mode); render(true); });
+$('sharelist').onclick = shareList;
+addEventListener('hashchange', () => location.reload());
+
+if (location.hash.startsWith('#s=')) {
+  openLink(location.hash.slice(3)).then(() => {
+    shared = true; document.body.classList.add('shared');
+    document.querySelector('h1').textContent = 'Where should we play?';
+    $('form').hidden = $('bar').hidden = true; $('own').hidden = false;
+    $('priv').checked = false; document.querySelector('.chk').hidden = true;
+    $('results').prepend($('top'));
+    picked = found.picks[0] || null;
+    $('results').hidden = false; render(true);
+  }).catch(e => { console.error(e); found = null; say("That shared link is incomplete. Ask for it again, or start a new search here.", true); });
+}
 </script>
 </body>
 </html>
