@@ -324,6 +324,22 @@ function clean(raw) {
   });
   return out;
 }
+// Esri's list is less tidy (simulators, duplicates, closed courses), so it is only the backup.
+async function backupCourses(ps) {
+  const mid = { lat: (Math.min(...ps.map(p => p.lat)) + Math.max(...ps.map(p => p.lat))) / 2, lon: (Math.min(...ps.map(p => p.lon)) + Math.max(...ps.map(p => p.lon))) / 2 };
+  const got = await Promise.all([mid, ...(ps.length > 1 ? ps : [])].map(s => getJSON(ESRI + 'findAddressCandidates?' + new URLSearchParams({
+    category: 'Golf Course', location: s.lon + ',' + s.lat, outFields: 'PlaceName,Place_addr,Phone,URL', maxLocations: 50, f: 'json' }))));
+  const list = [];
+  got.flatMap(g => g.candidates || []).map(c => ({ a: c.attributes, lat: c.location.y, lon: c.location.x }))
+    .filter(c => /golf|links|country club/i.test(c.a.PlaceName) && !NOT_COURSE.test(c.a.PlaceName) && !/social|simlife|driving|shop/i.test(c.a.PlaceName))
+    .sort((a, b) => !!b.a.URL - !!a.a.URL)
+    .forEach(c => {
+      if (list.some(o => km(o, c) < .4 || (core(o.name) === core(c.a.PlaceName) && km(o, c) < 2))) return;
+      const bits = (c.a.Place_addr || '').split(', ').filter(x => !/^\d+$|^(Melbourne|Victoria)$/.test(x));
+      list.push({ name: c.a.PlaceName, lat: c.lat, lon: c.lon, priv: false, holes: null, place: bits[bits.length - 1] || '', web: c.a.URL || '', phone: (c.a.Phone || '').replace(/[()-]/g, '') });
+    });
+  return { list, mid };
+}
 const core = n => n.toLowerCase().replace(/\b(the|golf|club|course|public|links|park|country|and|centre|municipal)\b|[^a-z0-9 ]/g, '').replace(/\s+/g, ' ').trim();
 
 // OpenStreetMap gives the middle of the course. Where Esri lists the same one, use its
@@ -370,13 +386,15 @@ async function search(e) {
     const ps = use.map(p => ({ ...p.loc, name: label(p, people.indexOf(p)), n: people.indexOf(p) + 1 }));
     step = 'load golf courses';
     say('Finding golf courses between you…');
-    let { list, mid } = await findCourses(ps);
+    let list, mid, backup = false;
+    try { ({ list, mid } = await findCourses(ps)); }
+    catch (err) { console.warn('OpenStreetMap search failed, using Esri', err); ({ list, mid } = await backupCourses(ps)); backup = true; }
     if (!list.length) { say("No golf courses found around those addresses.", true); return; }
     // keep the most promising by straight line before asking for real drive times
     const far = c => Math.max(...ps.map(p => km(p, c))), sum = c => ps.reduce((s, p) => s + km(p, c), 0);
     const top = f => [...list].sort((a, b) => f(a) - f(b)).slice(0, 40);
     list = [...new Set([...top(far), ...top(sum)])];
-    await addEntrances(list, [mid, ...(ps.length > 1 ? ps : [])]);
+    if (!backup) await addEntrances(list, [mid, ...(ps.length > 1 ? ps : [])]);
     say('Working out drive times…');
     let unit = 'min';
     try { await drive(ps, list); }
@@ -384,7 +402,8 @@ async function search(e) {
     list = list.filter(c => c.t.every(isFinite));
     if (!list.length) { say("No golf courses you can all drive to.", true); return; }
     found = { ps, list, unit, picks: [] }; shown = 5; picked = null;
-    say(unit === 'km' ? "Drive times aren't available right now, so these are straight-line distances." : '', unit === 'km');
+    say(unit === 'km' ? "Drive times aren't available right now, so these are straight-line distances."
+      : backup ? 'The main course list is busy, so this is a backup list. It may include closed courses or private clubs.' : '', unit === 'km');
     $('results').hidden = false;
     render(true);
     if (matchMedia('(max-width: 899px)').matches) $('results').scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
