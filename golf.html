@@ -84,25 +84,26 @@ table { border-collapse: collapse; width: 100%; }
 th, td { text-align: center; padding: 6px 8px; border-left: 1px solid var(--line); min-width: 62px; }
 th:first-child, td:first-child { border-left: 0; }
 th { font-size: 14px; font-weight: 500; background: var(--tint); max-width: 110px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-td { font: 600 21px var(--cond); font-variant-numeric: tabular-nums; height: 50px; }
+td { font: 600 21px var(--cond); font-variant-numeric: tabular-nums; padding: 7px 8px; }
+td small { display: block; font: 400 13px var(--body); color: var(--muted); margin-top: 3px; white-space: nowrap; }
 td span { display: inline-grid; place-items: center; min-width: 36px; height: 36px; padding: 0 5px; border: 2px solid transparent; }
 td .lo { border-color: var(--green-2); border-radius: 18px; }
 td .hi { border-color: var(--red); }
 .links { display: flex; flex-wrap: wrap; gap: 0 18px; padding: 2px 14px; border-top: 1px solid var(--line); }
-.links a, .links button { min-height: 44px; display: inline-flex; align-items: center; font-weight: 600; font-size: 15px; border: 0; background: none; color: var(--green-2); text-decoration: underline; text-underline-offset: 3px; }
+.links a, .links > button { min-height: 44px; display: inline-flex; align-items: center; font-weight: 600; font-size: 15px; border: 0; background: none; color: var(--green-2); text-decoration: underline; text-underline-offset: 3px; }
 .more { width: 100%; margin-top: 12px; }
 .links .pk { margin-left: auto; text-decoration: none; border: 1.5px solid var(--green-2); border-radius: 8px; padding: 0 12px; min-height: 40px; margin-block: 6px; }
 .links .pk[aria-pressed=true] { background: var(--flag); border-color: var(--flag); color: var(--green); }
 .links .pk:disabled { opacity: .45; cursor: default; }
-.top { margin-bottom: 14px; padding: 13px 14px; }
-.top h2 { font: 700 23px/1.1 var(--cond); color: var(--green); }
-.top > p { font-size: 15px; color: var(--muted); margin-top: 4px; }
+#results { overflow-anchor: none; }
+#top { margin-bottom: 14px; overflow: hidden; }
+.top h2 { font: 700 23px/1.1 var(--cond); color: var(--green); padding: 13px 14px; }
+.top > p { font-size: 15px; color: var(--muted); padding: 0 14px 13px; margin-top: -8px; }
 .top ol { list-style: none; }
-.top li { display: grid; grid-template-columns: 32px 1fr auto auto; gap: 10px; align-items: center; min-height: 52px; border-top: 1px solid var(--line); }
-.top ol:not(:empty) { margin-top: 10px; }
+.top li { border-top: 2px solid var(--green); }
+.top .pick { grid-template-columns: auto 1fr auto; }
 .rank { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%; background: var(--flag); font: 700 18px var(--cond); color: var(--green); }
-.top .tn { border: 0; background: none; text-align: left; font-weight: 600; min-height: 44px; }
-.top small { display: block; font-size: 14px; font-weight: 400; color: var(--muted); }
+.edit { margin-left: auto; }
 .ic { border: 0; background: none; width: 40px; height: 44px; font-size: 20px; color: var(--green-2); }
 .ic + .ic { margin-left: -6px; }
 .bar { position: sticky; bottom: 10px; z-index: 5; margin-top: 14px; display: flex; align-items: center; justify-content: space-between; gap: 12px; background: var(--green); color: #fff; border-radius: 10px; padding: 8px 8px 8px 16px; font-weight: 600; box-shadow: 0 6px 20px rgba(23,64,43,.35); }
@@ -363,9 +364,10 @@ async function addEntrances(list, spots) {
 async function drive(ps, cs) {
   const pts = [...ps, ...cs].map(p => p.lon.toFixed(5) + ',' + p.lat.toFixed(5)).join(';');
   const src = ps.map((_, i) => i).join(';'), dst = cs.map((_, i) => i + ps.length).join(';');
-  const j = await getJSON(`https://router.project-osrm.org/table/v1/driving/${pts}?sources=${src}&destinations=${dst}&annotations=duration`);
+  const j = await getJSON(`https://router.project-osrm.org/table/v1/driving/${pts}?sources=${src}&destinations=${dst}&annotations=duration,distance`);
   if (j.code !== 'Ok') throw new Error(j.code);
-  cs.forEach((c, n) => { c.t = ps.map((_, i) => j.durations[i][n] == null ? Infinity : Math.max(1, Math.round(j.durations[i][n] / 60))); });
+  cs.forEach((c, n) => { c.t = ps.map((_, i) => j.durations[i][n] == null ? Infinity : Math.max(1, Math.round(j.durations[i][n] / 60)));
+    c.d = j.distances ? ps.map((_, i) => Math.round(j.distances[i][n] / 1000)) : null; });
 }
 
 async function search(e) {
@@ -426,6 +428,38 @@ function safeURL(u) {
 function link(text, href) { const a = el('a', '', text); a.href = href; if (!href.startsWith('tel:')) { a.target = '_blank'; a.rel = 'noopener'; } return a; }
 const mapsURL = c => 'https://www.google.com/maps/dir/?' + new URLSearchParams({ api: 1, destination: [c.name, c.place].filter(Boolean).join(', ') });
 
+// Parts used by both the top 3 and the full list
+function cardHead(c, rank) {
+  const { ps, unit } = found, solo = ps.length === 1, b = el('button', 'pick'); b.type = 'button';
+  const left = el('span'), right = el('span', 'big', (mode === 'fair' ? most(c) : total(c)) + ' ' + unit);
+  left.append(el('span', 'cn', c.name));
+  left.append(el('span', 'cm', [c.place, c.holes && c.holes + ' holes', c.priv ? 'Private club' : /\bclub\b/i.test(c.name) && 'Check visitor access'].filter(Boolean).join(' · ')));
+  const sub = solo ? (c.d ? c.d[0] + ' km' : '') : mode === 'fair' ? 'longest drive' : 'in total';
+  if (sub) right.append(el('small', '', sub));
+  if (rank) b.append(el('span', 'rank', rank));
+  b.append(left, right);
+  b.onclick = () => { picked = c; render(true); };
+  return b;
+}
+function scoreTable(c) {
+  const { ps, unit } = found, wrap = el('div', 'scroll'), t = el('table'), hr = el('tr'), tr = el('tr'), lo = Math.min(...c.t), hi = most(c);
+  ps.forEach((p, i) => {
+    const th = el('th', '', p.name); th.scope = 'col'; th.title = p.name; hr.append(th);
+    const td = el('td'); td.append(el('span', lo === hi ? '' : c.t[i] === lo ? 'lo' : c.t[i] === hi ? 'hi' : '', c.t[i]));
+    if (c.d) td.append(el('small', '', c.d[i] + ' km'));
+    tr.append(td);
+  });
+  t.setAttribute('aria-label', (unit === 'min' ? 'Minutes and distance' : 'Kilometres') + ' to ' + c.name);
+  t.append(hr, tr); wrap.append(t); return wrap;
+}
+function cardLinks(c) {
+  const ln = el('div', 'links'); ln.append(link('Directions', mapsURL(c)));
+  const web = safeURL(c.web); if (web) ln.append(link('Website', web));
+  if (c.phone) ln.append(link('Call', 'tel:' + c.phone.replace(/[^\d+]/g, '')));
+  const s = el('button', '', 'Share'); s.type = 'button'; s.onclick = () => share(c, s); ln.append(s);
+  return ln;
+}
+
 function render(fit) {
   const { ps, unit } = found, all = ranked(), rows = all.slice(0, shown), solo = ps.length === 1;
   if (!rows.includes(picked) && !found.picks.includes(picked)) picked = rows[0] || null;
@@ -438,36 +472,20 @@ function render(fit) {
   const ol = $('list'); ol.textContent = '';
   rows.forEach(c => {
     const li = el('li', 'panel course' + (c === picked ? ' on' : ''));
-    const b = el('button', 'pick'); b.type = 'button'; b.setAttribute('aria-pressed', c === picked);
-    const left = el('span'), right = el('span', 'big', (mode === 'fair' ? most(c) : total(c)) + ' ' + unit);
-    left.append(el('span', 'cn', c.name));
-    const meta = [c.place, c.holes && c.holes + ' holes', c.priv ? 'Private club' : /\bclub\b/i.test(c.name) && 'Check visitor access'].filter(Boolean);
-    left.append(el('span', 'cm', meta.join(' · ')));
-    if (!solo) right.append(el('small', '', mode === 'fair' ? 'longest drive' : 'in total'));
-    b.append(left, right);
-    b.onclick = () => { picked = c; render(true); };
+    const b = cardHead(c); b.setAttribute('aria-pressed', c === picked);
     li.append(b);
-    if (!solo) {
-      const wrap = el('div', 'scroll'), t = el('table'), hr = el('tr'), tr = el('tr'), lo = Math.min(...c.t), hi = most(c);
-      ps.forEach((p, i) => {
-        const th = el('th', '', p.name); th.scope = 'col'; th.title = p.name; hr.append(th);
-        const td = el('td'); td.append(el('span', lo === hi ? '' : c.t[i] === lo ? 'lo' : c.t[i] === hi ? 'hi' : '', c.t[i])); tr.append(td);
-      });
-      t.setAttribute('aria-label', (unit === 'min' ? 'Minutes' : 'Kilometres') + ' to ' + c.name);
-      t.append(hr, tr); wrap.append(t); li.append(wrap);
-    }
-    const ln = el('div', 'links'); ln.append(link('Directions', mapsURL(c)));
-    const web = safeURL(c.web); if (web) ln.append(link('Website', web));
-    if (c.phone) ln.append(link('Call', 'tel:' + c.phone.replace(/[^\d+]/g, '')));
-    const s = el('button', '', 'Share'); s.type = 'button'; s.onclick = () => share(c, s); ln.append(s);
+    if (!solo) li.append(scoreTable(c));
+    const ln = cardLinks(c);
     if (!shared) {
       const n = found.picks.indexOf(c), k = el('button', 'pk', n < 0 ? 'Add to top 3' : 'Number ' + (n + 1));
       k.type = 'button'; k.setAttribute('aria-pressed', n >= 0); k.disabled = n < 0 && found.picks.length >= 3;
       k.setAttribute('aria-label', n < 0 ? `Add ${c.name} to top 3` : `${c.name} is number ${n + 1}. Remove from top 3`);
       k.onclick = () => {
         n < 0 ? found.picks.push(c) : found.picks.splice(n, 1);
+        const was = li.getBoundingClientRect().top;
         render(false);
-        const again = $('list').children[rows.indexOf(c)]; if (again) again.querySelector('.pk').focus({ preventScroll: true });
+        const again = $('list').children[rows.indexOf(c)];
+        if (again) { scrollBy(0, again.getBoundingClientRect().top - was); again.querySelector('.pk').focus({ preventScroll: true }); }   // the top 3 above just changed height
       };
       ln.append(k);
     }
@@ -481,22 +499,20 @@ function render(fit) {
 let shared = false, shareURL = '', linkJob = 0;
 
 function drawTop() {
-  const { picks, ps, unit } = found, ol = $('toplist'); ol.textContent = '';
+  const { picks, ps } = found, ol = $('toplist'); ol.textContent = '';
   $('top').hidden = shared && !picks.length;
   $('tophint').hidden = picks.length > 0;
   $('tophint').textContent = 'Tap "Add to top 3" on the courses you like, favourite first.';
   picks.forEach((c, i) => {
-    const li = el('li'), b = el('button', 'tn', c.name); b.type = 'button';
-    b.append(el('small', '', ps.length > 1 ? ps.map((p, n) => `${p.name} ${c.t[n]}`).join(', ') + ' ' + unit : c.t[0] + ' ' + unit));
-    b.onclick = () => { picked = c; render(true); };
-    li.append(el('span', 'rank', i + 1), b);
-    if (shared) li.append(link('Directions', mapsURL(c)));
-    else {
-      const box = el('span');
+    const li = el('li'), ln = cardLinks(c);
+    li.append(cardHead(c, i + 1)); if (ps.length > 1) li.append(scoreTable(c));
+    if (!shared) {
+      const box = el('span', 'edit');
       if (i) { const up = el('button', 'ic', '↑'); up.type = 'button'; up.setAttribute('aria-label', `Move ${c.name} up`); up.onclick = () => { picks.splice(i - 1, 2, c, picks[i - 1]); render(false); }; box.append(up); }
       const x = el('button', 'ic', '×'); x.type = 'button'; x.setAttribute('aria-label', `Remove ${c.name} from top 3`); x.onclick = () => { picks.splice(i, 1); render(false); };
-      box.append(x); li.append(box);
+      box.append(x); ln.append(box);
     }
+    li.append(ln);
     ol.append(li);
   });
   if (shared) return;
@@ -515,8 +531,8 @@ const pipe = async (u8, stream) => new Uint8Array(await new Response(new Blob([u
 async function makeLink() {
   const { ps, unit, picks } = found, list = ranked();
   picks.forEach(c => { if (!list.includes(c)) list.push(c); });
-  const data = [1, unit, mode, ps.map(p => p.name), picks.map(c => list.indexOf(c)), list.map(c => {
-    const a = [c.name, c.place, Math.round(c.lat * 1e4), Math.round(c.lon * 1e4), c.holes || 0, c.priv ? 1 : 0, c.t];
+  const data = [2, unit, mode, ps.map(p => p.name), picks.map(c => list.indexOf(c)), list.map(c => {
+    const a = [c.name, c.place, Math.round(c.lat * 1e4), Math.round(c.lon * 1e4), c.holes || 0, c.priv ? 1 : 0, c.t, c.d || 0];
     if (picks.includes(c)) a.push(c.web || '', c.phone || '');   // contact details for the top 3 only, to keep the link short
     return a;
   })];
@@ -531,9 +547,10 @@ async function openLink(code) {
   if (code[0] === 'z') u8 = await pipe(u8, new DecompressionStream('deflate-raw'));
   const [v, unit, m, names, top, rows] = JSON.parse(new TextDecoder().decode(u8));
   const str = x => String(x == null ? '' : x).slice(0, 200);
-  if (v !== 1 || !names.length || names.length > MAX || !rows.length) throw new Error('Bad link');
+  if (v === 1) rows.forEach(a => a.splice(7, 0, 0));   // first version had no distances
+  if (![1, 2].includes(v) || !names.length || names.length > MAX || !rows.length) throw new Error('Bad link');
   const list = rows.slice(0, 200).map(a => ({ name: str(a[0]), place: str(a[1]), lat: a[2] / 1e4, lon: a[3] / 1e4, holes: +a[4] || null, priv: !!a[5],
-    t: names.map((_, i) => +a[6][i]), web: str(a[7]), phone: str(a[8]) }));
+    t: names.map((_, i) => +a[6][i]), d: Array.isArray(a[7]) ? names.map((_, i) => +a[7][i] || 0) : null, web: str(a[8]), phone: str(a[9]) }));
   if (list.some(c => ![c.lat, c.lon, ...c.t].every(Number.isFinite))) throw new Error('Bad link');
   found = { ps: names.map(n => ({ name: str(n).slice(0, 24) })), list, unit: unit === 'km' ? 'km' : 'min', picks: top.slice(0, 3).map(i => list[i]).filter(Boolean) };
   setMode(m === 'total' ? 'total' : 'fair');
@@ -551,7 +568,7 @@ async function shareList() {
 
 async function share(c, btn) {
   const { ps, unit } = found;
-  const text = `Golf at ${c.name}?\n` + ps.map((p, i) => `${p.name}: ${c.t[i]} ${unit}`).join('\n') + '\n' + mapsURL(c);
+  const text = `Golf at ${c.name}?\n` + ps.map((p, i) => `${p.name}: ${c.t[i]} ${unit}${c.d ? `, ${c.d[i]} km` : ''}`).join('\n') + '\n' + mapsURL(c);
   try {
     if (navigator.share) await navigator.share({ text });
     else { await navigator.clipboard.writeText(text); btn.textContent = 'Copied'; setTimeout(() => btn.textContent = 'Share', 1800); }
