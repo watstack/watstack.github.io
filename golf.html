@@ -1,0 +1,472 @@
+<!DOCTYPE html>
+<html lang="en-AU">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Enter everyone's address and find the golf course that's the shortest drive for the whole group.">
+<meta name="theme-color" content="#17402B">
+<title>Fair Way – find a golf course near all of you</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%2317402B'/%3E%3Cpath d='M12 26V6l12 5-10 5v10z' fill='%23FFD23F'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="anonymous">
+<style>
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+:root {
+  color-scheme: light;
+  --green: #17402B; --green-2: #2C6446; --ink: #1B2A21; --muted: #586A5F;
+  --page: #E4EBE2; --card: #FBFDFA; --line: #C3D0C4; --tint: #EEF4EC;
+  --flag: #FFD23F; --red: #B3321F;
+  --cond: 'Barlow Condensed', 'Arial Narrow', sans-serif;
+  --body: 'Barlow', -apple-system, 'Segoe UI', sans-serif;
+}
+body { font: 400 16px/1.45 var(--body); color: var(--ink); background: var(--page); -webkit-font-smoothing: antialiased; }
+button, input { font: inherit; color: inherit; }
+button { cursor: pointer; }
+a { color: var(--green-2); }
+:focus-visible { outline: 3px solid var(--flag); outline-offset: 2px; box-shadow: 0 0 0 2px var(--green); }
+[hidden] { display: none !important; }
+
+header { background: var(--green); color: #fff; padding: 22px 20px 64px; }
+.in { max-width: 1120px; margin: 0 auto; }
+.brand { font: 600 17px var(--cond); color: var(--flag); display: flex; align-items: center; gap: 7px; }
+.brand svg { width: 15px; height: 18px; }
+h1 { font: 700 clamp(34px, 8.5vw, 54px)/1 var(--cond); margin-top: 14px; max-width: 15ch; text-wrap: balance; }
+
+main { max-width: 1120px; margin: -44px auto 0; padding: 0 14px 40px; display: grid; gap: 16px; align-items: start; }
+main > * { min-width: 0; }
+.panel { background: var(--card); border-radius: 10px; box-shadow: 0 1px 2px rgba(23,64,43,.14), 0 6px 20px rgba(23,64,43,.07); }
+
+/* players */
+.row { display: grid; grid-template-columns: 40px 1fr 44px; border-bottom: 1px solid var(--line); position: relative; }
+.num { display: grid; place-items: center; font: 700 22px var(--cond); color: var(--green); background: var(--tint); border-right: 1px solid var(--line); }
+.row:first-child .num { border-top-left-radius: 10px; }
+.fields input { display: block; width: 100%; border: 0; background: transparent; padding: 9px 12px; border-radius: 0; min-height: 42px; text-overflow: ellipsis; }
+.fields input::placeholder { color: #6B7C71; }
+.fields .name { font-weight: 600; border-bottom: 1px dashed var(--line); }
+.fields input:focus { outline: none; box-shadow: inset 0 0 0 2px var(--green-2); background: #fff; }
+.rm { border: 0; background: none; color: var(--muted); font-size: 22px; line-height: 1; }
+.err { color: var(--red); font-size: 14px; padding: 0 12px 9px; }
+.sug { position: absolute; z-index: 1200; left: 40px; right: 8px; top: 100%; margin-top: -2px; background: #fff; border: 1px solid var(--green-2); border-radius: 8px; list-style: none; overflow: hidden; box-shadow: 0 10px 28px rgba(23,64,43,.25); }
+.sug li { padding: 11px 12px; font-size: 15px; cursor: pointer; border-bottom: 1px solid var(--tint); }
+.sug li:last-child { border: 0; }
+.sug li:hover, .sug li[aria-selected=true] { background: var(--tint); }
+.acts { padding: 12px; display: grid; gap: 10px; }
+.add { border: 1px solid var(--line); background: #fff; border-radius: 8px; min-height: 44px; font-weight: 500; }
+.go { border: 0; background: var(--flag); color: var(--green); border-radius: 8px; min-height: 54px; font: 700 23px var(--cond); }
+.go:hover { background: #FFDB66; }
+.go:disabled { opacity: .65; cursor: progress; }
+.status { padding: 0 14px 14px; font-size: 15px; color: var(--muted); }
+.status.bad { color: var(--red); }
+
+/* results */
+#map { height: 290px; border-radius: 10px; z-index: 0; background: #D5E0D4; }
+.ctrl { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; margin-bottom: 8px; }
+.seg { display: inline-flex; background: #fff; border: 1px solid var(--green); border-radius: 8px; overflow: hidden; }
+.seg button { border: 0; background: none; min-height: 44px; padding: 0 14px; font-weight: 600; font-size: 15px; }
+.seg button[aria-pressed=true] { background: var(--green); color: #fff; }
+.seg button:focus-visible { outline-offset: -4px; }
+.chk { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; font-size: 15px; }
+.chk input { width: 20px; height: 20px; accent-color: var(--green); }
+.why { font-size: 15px; color: var(--muted); margin-bottom: 12px; }
+#list { list-style: none; display: grid; gap: 12px; }
+.course { overflow: hidden; border: 2px solid transparent; }
+.course.on { border-color: var(--green); }
+.pick { display: grid; grid-template-columns: 1fr auto; gap: 12px; width: 100%; text-align: left; border: 0; background: none; padding: 13px 14px 11px; }
+.pick:focus-visible { outline-offset: -4px; }
+.cn { font: 700 25px/1.05 var(--cond); color: var(--green); display: block; }
+.cm { font-size: 14px; color: var(--muted); display: block; margin-top: 4px; }
+.big { text-align: right; font: 700 32px/1 var(--cond); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.big small { display: block; font: 400 13px var(--body); color: var(--muted); margin-top: 3px; }
+.scroll { overflow-x: auto; border-top: 1px solid var(--line); }
+table { border-collapse: collapse; width: 100%; }
+th, td { text-align: center; padding: 6px 8px; border-left: 1px solid var(--line); min-width: 62px; }
+th:first-child, td:first-child { border-left: 0; }
+th { font-size: 14px; font-weight: 500; background: var(--tint); max-width: 110px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+td { font: 600 21px var(--cond); font-variant-numeric: tabular-nums; height: 50px; }
+td span { display: inline-grid; place-items: center; min-width: 36px; height: 36px; padding: 0 5px; border: 2px solid transparent; }
+td .lo { border-color: var(--green-2); border-radius: 18px; }
+td .hi { border-color: var(--red); }
+.links { display: flex; flex-wrap: wrap; gap: 0 18px; padding: 2px 14px; border-top: 1px solid var(--line); }
+.links a, .links button { min-height: 44px; display: inline-flex; align-items: center; font-weight: 600; font-size: 15px; border: 0; background: none; color: var(--green-2); text-decoration: underline; text-underline-offset: 3px; }
+.more { width: 100%; margin-top: 12px; }
+footer { max-width: 1120px; margin: 0 auto; padding: 0 18px 40px; font-size: 14px; color: var(--muted); }
+footer p { max-width: 70ch; margin-bottom: 8px; }
+
+.pin { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: #fff; border: 3px solid var(--green); font: 700 16px var(--cond); color: var(--green); }
+.dot { width: 14px; height: 14px; border-radius: 50%; background: var(--green-2); border: 2px solid #fff; box-shadow: 0 1px 3px rgba(0,0,0,.4); }
+.leaflet-container { font-family: var(--body); }
+
+@media (min-width: 900px) {
+  header { padding: 30px 20px 76px; }
+  main { grid-template-columns: 400px 1fr; gap: 20px; }
+  .side { position: sticky; top: 16px; }
+  #map { height: 380px; }
+}
+</style>
+</head>
+<body>
+<header><div class="in">
+  <div class="brand"><svg viewBox="0 0 15 18" aria-hidden="true"><path d="M2 18V1l12 4.5L4 10v8z" fill="currentColor"/></svg>Fair Way</div>
+  <h1>Find a golf course near all of you</h1>
+</div></header>
+
+<main>
+  <form class="panel side" id="form" autocomplete="off" novalidate>
+    <div id="rows"></div>
+    <div class="acts">
+      <button type="button" class="add" id="add">Add another golfer</button>
+      <button class="go" id="go">Find our course</button>
+    </div>
+    <p class="status" id="status" role="status" hidden></p>
+  </form>
+
+  <section id="results" aria-label="Golf courses" hidden>
+    <div id="map" style="margin-bottom:14px"></div>
+    <div class="ctrl">
+      <div class="seg" role="group" aria-label="Rank courses by">
+        <button type="button" data-mode="fair" aria-pressed="true">Fairest</button>
+        <button type="button" data-mode="total" aria-pressed="false">Least driving</button>
+      </div>
+      <label class="chk"><input type="checkbox" id="priv" checked> Hide private clubs</label>
+    </div>
+    <p class="why" id="why"></p>
+    <ol id="list"></ol>
+    <button type="button" class="add more" id="more">Show more courses</button>
+  </section>
+</main>
+
+<footer>
+  <p>Drive times don't include traffic. Check with the course before you go: some clubs limit visitors, and not every private club is marked.</p>
+  <p>Names and addresses are saved only in this browser. To run a search, addresses go to Esri, and map locations go to OpenStreetMap and OSRM.</p>
+  <p>Addresses by Esri. Courses and map © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>. Routing by <a href="https://project-osrm.org/">OSRM</a>.</p>
+</footer>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="anonymous"></script>
+<script>
+'use strict';
+const ESRI = 'https://geocode.arcgis.com/arcgis/rest/services/World/GeocodeServer/';
+const HOME = { lat: -37.8136, lon: 144.9631 };   // search bias: Melbourne
+const MAX = 8, KEY = 'fairway.v1';
+const $ = id => document.getElementById(id);
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+let people = [], found = null, mode = 'fair', shown = 5, picked = null, map, layer, uid = 0;
+
+/* ---------- helpers ---------- */
+async function getJSON(url, signal, ms = 20000) {
+  const c = new AbortController(), t = setTimeout(() => c.abort(), ms);
+  if (signal) signal.addEventListener('abort', () => c.abort());
+  try {
+    const r = await fetch(url, { signal: c.signal });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const j = await r.json();
+    if (j && j.error) throw new Error(j.error.message || 'Service error');
+    return j;
+  } finally { clearTimeout(t); }
+}
+function km(a, b) {
+  const R = Math.PI / 180, x = Math.sin((b.lat - a.lat) * R / 2), y = Math.sin((b.lon - a.lon) * R / 2);
+  return 12742 * Math.asin(Math.sqrt(x * x + Math.cos(a.lat * R) * Math.cos(b.lat * R) * y * y));
+}
+const tidy = s => s.replace(/, (AUS|Australia)$/, '').replace(', Melbourne, Victoria', ', VIC');
+const label = (p, i) => p.name.trim() || 'Golfer ' + (i + 1);
+function save() {
+  try { localStorage.setItem(KEY, JSON.stringify(people.map(p => ({ name: p.name, text: p.text })))); } catch (e) {}
+}
+function say(msg, bad) { const s = $('status'); s.textContent = msg || ''; s.hidden = !msg; s.classList.toggle('bad', !!bad); }
+
+/* ---------- golfers ---------- */
+function newPerson(name = '', text = '') { return { id: ++uid, name, text, magic: null, loc: null }; }
+
+function drawRows() {
+  const box = $('rows'); box.textContent = '';
+  people.forEach((p, i) => {
+    const row = el('div', 'row'), fields = el('div', 'fields');
+    const name = el('input', 'name'), addr = el('input'), err = el('div', 'err'), rm = el('button', 'rm', '×');
+    name.placeholder = 'Name'; name.value = p.name; name.setAttribute('aria-label', 'Golfer ' + (i + 1) + ' name');
+    name.maxLength = 24;
+    name.oninput = () => { p.name = name.value; save(); };
+    addr.placeholder = 'Address or suburb'; addr.value = p.text; addr.setAttribute('aria-label', 'Golfer ' + (i + 1) + ' address');
+    err.id = 'err' + p.id; err.hidden = true;
+    addr.setAttribute('aria-describedby', err.id);
+    p.input = addr; p.err = err;
+    rm.type = 'button'; rm.setAttribute('aria-label', 'Remove golfer ' + (i + 1));
+    rm.hidden = people.length < 2;
+    rm.onclick = () => { people.splice(i, 1); save(); drawRows(); };
+    fields.append(name, addr, err);
+    row.append(el('div', 'num', i + 1), fields, rm);
+    box.append(row);
+    suggest(p, addr, row);
+  });
+  $('add').hidden = people.length >= MAX;
+}
+
+function suggest(p, input, row) {
+  const ul = el('ul', 'sug'); ul.id = 'sug' + p.id; ul.setAttribute('role', 'listbox'); ul.hidden = true; row.append(ul);
+  input.setAttribute('role', 'combobox'); input.setAttribute('aria-autocomplete', 'list');
+  input.setAttribute('aria-controls', ul.id); input.setAttribute('aria-expanded', 'false');
+  let timer, ctl, items = [], at = -1;
+  const close = () => { clearTimeout(timer); if (ctl) ctl.abort(); ul.hidden = true; at = -1; input.setAttribute('aria-expanded', 'false'); input.removeAttribute('aria-activedescendant'); };
+  const choose = s => { p.text = tidy(s.text); p.full = s.text; p.magic = s.magicKey; p.loc = null; input.value = p.text; p.err.hidden = true; save(); close(); };
+  const mark = () => [...ul.children].forEach((li, n) => {
+    li.setAttribute('aria-selected', n === at);
+    if (n === at) input.setAttribute('aria-activedescendant', li.id);
+  });
+  input.addEventListener('input', () => {
+    p.text = input.value; p.magic = p.full = p.loc = null; p.err.hidden = true; save(); close();
+    const q = input.value.trim(); if (q.length < 3) return;
+    timer = setTimeout(async () => {
+      const mine = ctl = new AbortController();
+      try {
+        const j = await getJSON(ESRI + 'suggest?' + new URLSearchParams({ text: q, f: 'json', countryCode: 'AUS', location: HOME.lon + ',' + HOME.lat, maxSuggestions: 5 }), mine.signal);
+        if (mine.signal.aborted || document.activeElement !== input) return;
+        items = (j.suggestions || []).filter(s => !s.isCollection);
+        ul.textContent = '';
+        items.forEach((s, n) => {
+          const li = el('li', '', tidy(s.text)); li.id = ul.id + '-' + n; li.setAttribute('role', 'option');
+          li.onmousedown = e => e.preventDefault();
+          li.onclick = () => choose(s);
+          ul.append(li);
+        });
+        ul.hidden = !items.length; input.setAttribute('aria-expanded', String(!!items.length));
+      } catch (e) { /* suggestions are optional */ }
+    }, 250);
+  });
+  input.addEventListener('keydown', e => {
+    if (ul.hidden) return;
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault(); at = (at + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length; mark();
+    } else if (e.key === 'Enter') { e.preventDefault(); choose(items[Math.max(at, 0)]); }
+    else if (e.key === 'Escape') close();
+  });
+  input.addEventListener('blur', close);
+}
+
+async function locate(p) {
+  if (p.loc) return true;
+  const q = { singleLine: p.full || p.text.trim(), f: 'json', countryCode: 'AUS', maxLocations: 1, outFields: 'Match_addr', location: HOME.lon + ',' + HOME.lat };
+  if (p.magic) q.magicKey = p.magic;
+  const c = ((await getJSON(ESRI + 'findAddressCandidates?' + new URLSearchParams(q))).candidates || [])[0];
+  if (!c || c.score < 80) return false;
+  p.loc = { lat: c.location.y, lon: c.location.x };
+  if (!p.magic) { p.text = tidy(c.address); p.input.value = p.text; save(); }   // show what was matched
+  return true;
+}
+
+/* ---------- courses ---------- */
+const NOT_COURSE = /driving range|golf range|mini[- ]?golf|putt|disc golf|simulator|x-golf|big swing|academy/i;
+
+async function findCourses(ps) {
+  const lat = ps.map(p => p.lat), lon = ps.map(p => p.lon);
+  let b = [Math.min(...lat), Math.max(...lat), Math.min(...lon), Math.max(...lon)];
+  const mid = { lat: (b[0] + b[1]) / 2, lon: (b[2] + b[3]) / 2 };
+  if (Math.max(...ps.map(p => km(p, mid))) > 120) b = [mid.lat, mid.lat, mid.lon, mid.lon];   // far apart: look around the middle
+  const k = Math.cos(mid.lat * Math.PI / 180);
+  let list = [], calls = 0;
+  for (const pad of [7, 22, 70]) {
+    const dy = pad / 111, dx = dy / k, seen = new Map();
+    // OpenStreetMap search returns 40 at a time and allows one request a second
+    for (let page = 0; page < 3; page++) {
+      if (calls++) await sleep(1100);
+      const q = { q: 'golf course', format: 'jsonv2', limit: 40, bounded: 1, extratags: 1, addressdetails: 1,
+        viewbox: [b[2] - dx, b[1] + dy, b[3] + dx, b[0] - dy].map(n => n.toFixed(5)).join(',') };
+      if (seen.size) q.exclude_place_ids = [...seen.keys()].join(',');
+      const res = await getJSON('https://nominatim.openstreetmap.org/search?' + new URLSearchParams(q));
+      const before = seen.size;
+      res.forEach(r => seen.set(r.place_id, r));
+      if (res.length < 30 || seen.size === before) break;
+    }
+    list = clean([...seen.values()]);
+    if (list.filter(c => !c.priv).length >= 5) break;
+  }
+  return { list, mid };
+}
+
+function clean(raw) {
+  const out = [];
+  raw.filter(r => r.type === 'golf_course' && r.name && !NOT_COURSE.test(r.name))
+     .sort((a, b) => (a.osm_type === 'node') - (b.osm_type === 'node'))
+     .forEach(r => {
+    const t = r.extratags || {}, a = r.address || {};
+    const c = { name: r.name, lat: +r.lat, lon: +r.lon, priv: /^(private|members|no)$/.test(t.access || '') };
+    if (out.some(o => core(o.name) === core(c.name) && km(o, c) < 2)) return;
+    const h = /^(\d+)_hole/.exec(t['golf:course'] || '') || /(\d+)[- ]hole/i.exec(t.description || '');
+    c.holes = h ? +h[1] : null;
+    c.place = a.suburb || a.town || a.village || a.hamlet || a.city || '';
+    c.web = t.website || t['contact:website'] || '';
+    c.phone = (t.phone || t['contact:phone'] || '').split(';')[0];
+    out.push(c);
+  });
+  return out;
+}
+const core = n => n.toLowerCase().replace(/\b(the|golf|club|course|public|links|park|country|and|centre|municipal)\b|[^a-z0-9 ]/g, '').replace(/\s+/g, ' ').trim();
+
+// OpenStreetMap gives the middle of the course. Where Esri lists the same one, use its
+// point instead: it is nearer the entrance, so drive times don't snap to the wrong side.
+async function addEntrances(list, spots) {
+  const got = await Promise.allSettled(spots.map(s => getJSON(ESRI + 'findAddressCandidates?' + new URLSearchParams({
+    category: 'Golf Course', location: s.lon + ',' + s.lat, outFields: 'PlaceName,Phone,URL', maxLocations: 50, f: 'json' }), null, 8000)));
+  const pois = got.flatMap(g => g.status === 'fulfilled' ? g.value.candidates || [] : [])
+    .filter(c => !NOT_COURSE.test(c.attributes.PlaceName))
+    .map(c => ({ lat: c.location.y, lon: c.location.x, key: core(c.attributes.PlaceName), web: c.attributes.URL, phone: c.attributes.Phone }));
+  list.forEach(c => {
+    const key = core(c.name); if (!key) return;
+    const m = pois.filter(p => p.key === key && km(p, c) < 1.5).sort((a, b) => km(a, c) - km(b, c));
+    if (!m.length) return;
+    c.lat = m[0].lat; c.lon = m[0].lon;
+    c.web = c.web || (m.find(p => p.web) || {}).web || '';
+    c.phone = c.phone || (m[0].phone || '').replace(/[()-]/g, '');
+  });
+}
+
+async function drive(ps, cs) {
+  const pts = [...ps, ...cs].map(p => p.lon.toFixed(5) + ',' + p.lat.toFixed(5)).join(';');
+  const src = ps.map((_, i) => i).join(';'), dst = cs.map((_, i) => i + ps.length).join(';');
+  const j = await getJSON(`https://router.project-osrm.org/table/v1/driving/${pts}?sources=${src}&destinations=${dst}&annotations=duration`);
+  if (j.code !== 'Ok') throw new Error(j.code);
+  cs.forEach((c, n) => { c.t = ps.map((_, i) => j.durations[i][n] == null ? Infinity : Math.max(1, Math.round(j.durations[i][n] / 60))); });
+}
+
+async function search(e) {
+  e.preventDefault();
+  const use = people.filter(p => p.text.trim());
+  people.forEach(p => p.err.hidden = true);
+  if (!use.length) { say('Add at least one address to start.', true); people[0].input.focus(); return; }
+  const btn = $('go'); btn.disabled = true; $('results').hidden = true;
+  let step = 'look up those addresses';
+  try {
+    say('Looking up addresses…');
+    const ok = await Promise.all(use.map(locate));
+    const bad = use.filter((_, i) => !ok[i]);
+    if (bad.length) {
+      bad.forEach(p => { p.err.textContent = "Can't find this address. Try adding the suburb."; p.err.hidden = false; });
+      say(''); bad[0].input.focus(); return;
+    }
+    const ps = use.map(p => ({ ...p.loc, name: label(p, people.indexOf(p)), n: people.indexOf(p) + 1 }));
+    step = 'load golf courses';
+    say('Finding golf courses between you…');
+    let { list, mid } = await findCourses(ps);
+    if (!list.length) { say("No golf courses found around those addresses.", true); return; }
+    // keep the most promising by straight line before asking for real drive times
+    const far = c => Math.max(...ps.map(p => km(p, c))), sum = c => ps.reduce((s, p) => s + km(p, c), 0);
+    const top = f => [...list].sort((a, b) => f(a) - f(b)).slice(0, 40);
+    list = [...new Set([...top(far), ...top(sum)])];
+    await addEntrances(list, [mid, ...(ps.length > 1 ? ps : [])]);
+    say('Working out drive times…');
+    let unit = 'min';
+    try { await drive(ps, list); }
+    catch (err) { unit = 'km'; list.forEach(c => c.t = ps.map(p => Math.round(km(p, c)))); }
+    list = list.filter(c => c.t.every(isFinite));
+    if (!list.length) { say("No golf courses you can all drive to.", true); return; }
+    found = { ps, list, unit }; shown = 5; picked = null;
+    say(unit === 'km' ? "Drive times aren't available right now, so these are straight-line distances." : '', unit === 'km');
+    $('results').hidden = false;
+    render(true);
+    if (matchMedia('(max-width: 899px)').matches) $('results').scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+  } catch (err) {
+    console.error(err);
+    say(`Couldn't ${step}. Check your connection, wait a minute, then try again.`, true);
+  } finally { btn.disabled = false; }
+}
+
+/* ---------- results ---------- */
+const most = c => Math.max(...c.t), total = c => c.t.reduce((a, b) => a + b, 0);
+function ranked() {
+  const l = found.list.filter(c => !($('priv').checked && c.priv));
+  return l.sort(mode === 'fair' ? (a, b) => most(a) - most(b) || total(a) - total(b) : (a, b) => total(a) - total(b) || most(a) - most(b));
+}
+function safeURL(u) {
+  if (!u) return null;
+  try { const x = new URL(/^https?:/i.test(u) ? u : 'https://' + u); return /^https?:$/.test(x.protocol) ? x.href : null; } catch (e) { return null; }
+}
+function link(text, href) { const a = el('a', '', text); a.href = href; if (!href.startsWith('tel:')) { a.target = '_blank'; a.rel = 'noopener'; } return a; }
+const mapsURL = c => 'https://www.google.com/maps/dir/?' + new URLSearchParams({ api: 1, destination: [c.name, c.place].filter(Boolean).join(', ') });
+
+function render(fit) {
+  const { ps, unit } = found, all = ranked(), rows = all.slice(0, shown), solo = ps.length === 1;
+  if (!rows.includes(picked)) picked = rows[0] || null;
+  document.querySelector('.seg').hidden = solo;
+  $('why').textContent = !rows.length ? 'Only private clubs nearby. Untick "Hide private clubs" to see them.'
+    : solo ? 'Closest first.'
+    : mode === 'fair' ? 'Ranked so the person driving furthest has the shortest trip. Circle is the shortest drive, square is the longest.'
+    : 'Ranked by everyone\'s driving added together. Circle is the shortest drive, square is the longest.';
+  const ol = $('list'); ol.textContent = '';
+  rows.forEach(c => {
+    const li = el('li', 'panel course' + (c === picked ? ' on' : ''));
+    const b = el('button', 'pick'); b.type = 'button'; b.setAttribute('aria-pressed', c === picked);
+    const left = el('span'), right = el('span', 'big', (mode === 'fair' ? most(c) : total(c)) + ' ' + unit);
+    left.append(el('span', 'cn', c.name));
+    const meta = [c.place, c.holes && c.holes + ' holes', c.priv ? 'Private club' : /\bclub\b/i.test(c.name) && 'Check visitor access'].filter(Boolean);
+    left.append(el('span', 'cm', meta.join(' · ')));
+    if (!solo) right.append(el('small', '', mode === 'fair' ? 'longest drive' : 'in total'));
+    b.append(left, right);
+    b.onclick = () => { picked = c; render(true); };
+    li.append(b);
+    if (!solo) {
+      const wrap = el('div', 'scroll'), t = el('table'), hr = el('tr'), tr = el('tr'), lo = Math.min(...c.t), hi = most(c);
+      ps.forEach((p, i) => {
+        const th = el('th', '', p.name); th.scope = 'col'; th.title = p.name; hr.append(th);
+        const td = el('td'); td.append(el('span', lo === hi ? '' : c.t[i] === lo ? 'lo' : c.t[i] === hi ? 'hi' : '', c.t[i])); tr.append(td);
+      });
+      t.setAttribute('aria-label', (unit === 'min' ? 'Minutes' : 'Kilometres') + ' to ' + c.name);
+      t.append(hr, tr); wrap.append(t); li.append(wrap);
+    }
+    const ln = el('div', 'links'); ln.append(link('Directions', mapsURL(c)));
+    const web = safeURL(c.web); if (web) ln.append(link('Website', web));
+    if (c.phone) ln.append(link('Call', 'tel:' + c.phone.replace(/[^\d+]/g, '')));
+    const s = el('button', '', 'Share'); s.type = 'button'; s.onclick = () => share(c, s); ln.append(s);
+    li.append(ln); ol.append(li);
+  });
+  $('more').hidden = all.length <= shown;
+  drawMap(rows, fit);
+}
+
+async function share(c, btn) {
+  const { ps, unit } = found;
+  const text = `Golf at ${c.name}?\n` + ps.map((p, i) => `${p.name}: ${c.t[i]} ${unit}`).join('\n') + '\n' + mapsURL(c);
+  try {
+    if (navigator.share) await navigator.share({ text });
+    else { await navigator.clipboard.writeText(text); btn.textContent = 'Copied'; setTimeout(() => btn.textContent = 'Share', 1800); }
+  } catch (e) { if (e.name !== 'AbortError') { btn.textContent = "Couldn't share"; setTimeout(() => btn.textContent = 'Share', 1800); } }
+}
+
+function drawMap(rows, fit) {
+  if (!window.L) { $('map').hidden = true; return; }
+  if (!map) {
+    map = L.map('map', { scrollWheelZoom: false });
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>' }).addTo(map);
+    layer = L.layerGroup().addTo(map);
+  }
+  map.invalidateSize(); layer.clearLayers();
+  const { ps } = found;
+  if (fit) map.fitBounds(L.latLngBounds([...ps, ...(picked ? [picked] : [])].map(p => [p.lat, p.lon])), { padding: [40, 40], maxZoom: 14, animate: false });
+  if (picked) ps.forEach(p => L.polyline([[p.lat, p.lon], [picked.lat, picked.lon]], { color: '#17402B', weight: 2.5, dashArray: '5 6', interactive: false }).addTo(layer));
+  rows.forEach(c => {
+    const on = c === picked;
+    const icon = on
+      ? L.divIcon({ className: '', iconSize: [34, 42], iconAnchor: [7, 41], html: '<svg width="34" height="42" viewBox="0 0 34 42"><ellipse cx="7" cy="39" rx="6" ry="2.5" fill="#17402B"/><path d="M5.5 39V2h3v37z" fill="#17402B"/><path d="M8.5 2.5 32 11 8.5 20z" fill="#FFD23F" stroke="#17402B" stroke-width="2" stroke-linejoin="round"/></svg>' })
+      : L.divIcon({ className: '', iconSize: [14, 14], html: '<div class="dot"></div>' });
+    L.marker([c.lat, c.lon], { icon, title: c.name, alt: c.name, zIndexOffset: on ? 1000 : 0 }).on('click', () => { picked = c; render(false); }).addTo(layer);
+  });
+  ps.forEach(p => L.marker([p.lat, p.lon], { icon: L.divIcon({ className: '', iconSize: [28, 28], html: `<div class="pin">${p.n}</div>` }), title: p.name, alt: p.name, zIndexOffset: 500 }).addTo(layer));
+}
+
+/* ---------- start ---------- */
+try { people = (JSON.parse(localStorage.getItem(KEY)) || []).slice(0, MAX).map(p => newPerson(String(p.name || ''), String(p.text || ''))); } catch (e) {}
+while (people.length < 2) people.push(newPerson());
+drawRows();
+$('form').addEventListener('submit', search);
+$('add').onclick = () => { people.push(newPerson()); drawRows(); $('rows').lastChild.querySelector('.name').focus(); };
+$('more').onclick = () => { shown += 5; render(false); };
+$('priv').onchange = () => render(true);
+document.querySelectorAll('.seg button').forEach(b => b.onclick = () => {
+  mode = b.dataset.mode; picked = null;
+  document.querySelectorAll('.seg button').forEach(x => x.setAttribute('aria-pressed', x === b));
+  render(true);
+});
+</script>
+</body>
+</html>
